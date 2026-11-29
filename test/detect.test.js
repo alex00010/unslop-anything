@@ -1899,6 +1899,52 @@ test("the installer rejects an unknown agent before it copies anything", () => {
   }
 });
 
+test("the installer rejects an unknown command before it copies anything", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const { spawnSync } = require("child_process");
+  for (const argv of [["detct", "src/"], ["src/"], ["--agent", "claude", "install"]]) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "unslop-home-"));
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "unslop-cwd-"));
+    try {
+      const run = spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "install.js"), ...argv], {
+        env: { ...process.env, HOME: home, USERPROFILE: home },
+        cwd,
+        encoding: "utf8",
+      });
+      const word = argv.find((a, i) => !a.startsWith("-") && argv[i - 1] !== "--agent");
+      assert.strictEqual(run.status, 1, `${argv.join(" ")} should fail`);
+      assert.match(run.stderr, new RegExp(`Unknown command ${word.replace(/[/.]/g, "\\$&")}`));
+      assert.match(run.stderr, /Usage:/);
+      assert.deepStrictEqual(fs.readdirSync(home), []);
+      assert.deepStrictEqual(fs.readdirSync(cwd), []);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  }
+});
+
+test("the installer still accepts a folder after --dir", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const { spawnSync } = require("child_process");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "unslop-home-"));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "unslop-cwd-"));
+  try {
+    const run = spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "install.js"), "--dir", "skills"], {
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+      cwd,
+      encoding: "utf8",
+    });
+    assert.strictEqual(run.status, 0, run.stderr);
+    assert.ok(fs.existsSync(path.join(cwd, "skills", "unslop-anything", "SKILL.md")));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("the installer installs --agent codex,cursor once into the shared .agents folder", () => {
   const fs = require("fs");
   const os = require("os");
