@@ -178,6 +178,8 @@ Exit code `2` means findings, so it can gate a pull request. `--fail-on critical
 
 ```yaml
 permissions:
+  contents: read           # checkout needs it
+  actions: read            # upload-sarif needs it in a private repository
   security-events: write   # upload-sarif needs it
 steps:
   - uses: actions/checkout@v4
@@ -188,7 +190,7 @@ steps:
       sarif_file: unslop.sarif
 ```
 
-Run it from the repository root: the paths in the SARIF are relative to the folder it runs in, and GitHub reads them against the root. Pull requests from forks get a read-only token, so the upload only works for branches in the repository itself, and a private repository needs code scanning turned on.
+Run it from the repository root: the paths in the SARIF are relative to the folder it runs in, and GitHub reads them against the root. A private repository needs code scanning turned on.
 
 It reads code, not screens. Most of what users complain about, a moved button, a popup in the way, a slow list, only shows up in the running app, which is why the skill looks at that first.
 
