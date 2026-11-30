@@ -158,6 +158,7 @@ Thirty-three rules that read SwiftUI, UIKit, Compose, Android XML, React Native,
 ```bash
 npx unslop-anything detect src/
 npx unslop-anything detect --json ios/ android/   # for agents and CI
+npx unslop-anything detect --sarif out.sarif src/ # for GitHub code scanning
 npx unslop-anything detect --list-rules           # every rule and its fix
 ```
 
@@ -172,6 +173,22 @@ Exit code `2` means findings, so it can gate a pull request. `--fail-on critical
 ```json
 { "ignoreRules": ["status-dot"], "ignorePaths": ["src/legacy/"] }
 ```
+
+`--sarif` writes SARIF 2.1.0 (to stdout, or to the `.sarif` file named after it) so findings show up inline on pull requests through GitHub code scanning: critical is an `error`, noticeable a `warning`, minor a `note`.
+
+```yaml
+permissions:
+  security-events: write   # upload-sarif needs it
+steps:
+  - uses: actions/checkout@v4
+  - run: npx unslop-anything detect --sarif unslop.sarif .
+  - uses: github/codeql-action/upload-sarif@v4
+    if: always()   # upload even when findings fail the step above (exit code 2)
+    with:
+      sarif_file: unslop.sarif
+```
+
+Run it from the repository root: the paths in the SARIF are relative to the folder it runs in, and GitHub reads them against the root. Pull requests from forks get a read-only token, so the upload only works for branches in the repository itself, and a private repository needs code scanning turned on.
 
 It reads code, not screens. Most of what users complain about, a moved button, a popup in the way, a slow list, only shows up in the running app, which is why the skill looks at that first.
 

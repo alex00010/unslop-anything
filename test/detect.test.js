@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const path = require("path");
+const fs = require("fs");
 const { scan, scanSource, rules, isSlopHue, main, blankComments } = require("../skills/unslop-anything/scripts/detect.js");
 
 const fixtures = path.join(__dirname, "fixtures");
@@ -316,6 +317,101 @@ test("exit codes and json shape", () => {
     errOut = "";
     assert.strictEqual(main(["--platform"]), 1);
     assert.strictEqual(errOut, "Missing value for --platform. Choose from mobile, web, universal.");
+  } finally {
+    console.error = err;
+  }
+});
+
+test("--sarif writes SARIF 2.1.0 that GitHub code scanning reads", () => {
+  const log = console.log;
+  let out = "";
+  console.log = (s) => (out += s);
+  try {
+    // Same exit code as --json: findings at or above --fail-on fail the scan.
+    assert.strictEqual(main([path.join(fixtures, "slop"), "--sarif"]), 2);
+  } finally {
+    console.log = log;
+  }
+  const sarif = JSON.parse(out);
+  assert.strictEqual(sarif.version, "2.1.0");
+  assert.strictEqual(sarif.$schema, "https://json.schemastore.org/sarif-2.1.0.json");
+  const [run] = sarif.runs;
+  assert.strictEqual(run.tool.driver.name, "unslop-anything");
+  // One SARIF rule per detector rule, with the message, the fix as help, and family and severity.
+  assert.deepStrictEqual(run.tool.driver.rules.map((r) => r.id), rules.map((r) => r.id));
+  for (const [i, r] of run.tool.driver.rules.entries()) {
+    assert.strictEqual(r.shortDescription.text, rules[i].message);
+    assert.strictEqual(r.help.text, rules[i].fix);
+    assert.strictEqual(r.fullDescription.text, `${rules[i].message} ${rules[i].fix}`);
+    assert.deepStrictEqual(r.properties, { family: rules[i].family, severity: rules[i].severity });
+  }
+  // One result per finding: rule, level, file and line.
+  const findings = scan([path.join(fixtures, "slop")]).findings;
+  assert.strictEqual(run.results.length, findings.length);
+  const level = { critical: "error", noticeable: "warning", minor: "note" };
+  for (const [i, res] of run.results.entries()) {
+    const f = findings[i];
+    assert.strictEqual(res.ruleId, f.rule);
+    assert.strictEqual(run.tool.driver.rules[res.ruleIndex].id, f.rule);
+    assert.strictEqual(res.level, level[f.severity]);
+    assert.strictEqual(res.message.text, f.message);
+    const loc = res.locations[0].physicalLocation;
+    assert.strictEqual(loc.region.startLine, f.line);
+    // The finding's path is relative to the current folder: the URI keeps it relative, with
+    // forward slashes also on Windows, so GitHub resolves it against the repository root.
+    assert.ok(!path.isAbsolute(f.file), f.file);
+    assert.strictEqual(loc.artifactLocation.uri, f.file.split(path.sep).join("/"));
+  }
+  assert.deepStrictEqual(run.invocations, [{ executionSuccessful: true }]);
+});
+
+test("--sarif names a file, keeps relative paths relative, and refuses --json beside it", () => {
+  const os = require("os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unslop sarif "));
+  const file = path.join(dir, "out.sarif");
+  const log = console.log;
+  const cwd = process.cwd();
+  let out = "";
+  console.log = (s) => (out += s);
+  try {
+    // A relative scan path gives a relative URI, segment by segment percent-encoded.
+    fs.mkdirSync(path.join(dir, "my app#1"));
+    fs.copyFileSync(path.join(fixtures, "slop", "HomeScreen.tsx"), path.join(dir, "my app#1", "Home Screen.tsx"));
+    process.chdir(dir);
+    assert.strictEqual(main(["my app#1", "--sarif", file]), 2);
+    assert.strictEqual(out, "", "the SARIF goes to the file, not stdout");
+    const uris = JSON.parse(fs.readFileSync(file, "utf8")).runs[0].results.map(
+      (r) => r.locations[0].physicalLocation.artifactLocation.uri
+    );
+    assert.ok(uris.length > 0);
+    assert.ok(uris.every((u) => u === "my%20app%231/Home%20Screen.tsx"), uris.join(", "));
+    // A clean scan is an empty result list, not an error.
+    process.chdir(cwd);
+    assert.strictEqual(main([path.join(fixtures, "clean"), "--sarif", file]), 0);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, "utf8")).runs[0].results, []);
+    // A folder with nothing to scan is an error (exit 1), and the SARIF says the run did not succeed.
+    fs.mkdirSync(path.join(dir, "empty"));
+    const err = console.error;
+    console.error = () => {};
+    try {
+      assert.strictEqual(main([path.join(dir, "empty"), "--sarif", file]), 1);
+    } finally {
+      console.error = err;
+    }
+    const [invocation] = JSON.parse(fs.readFileSync(file, "utf8")).runs[0].invocations;
+    assert.strictEqual(invocation.executionSuccessful, false);
+    assert.strictEqual(invocation.toolExecutionNotifications.length, 1);
+  } finally {
+    process.chdir(cwd);
+    console.log = log;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  const err = console.error;
+  let errOut = "";
+  console.error = (s) => (errOut += s);
+  try {
+    assert.strictEqual(main([path.join(fixtures, "slop"), "--sarif", "--json"]), 1);
+    assert.strictEqual(errOut, "Choose one of --json and --sarif.");
   } finally {
     console.error = err;
   }

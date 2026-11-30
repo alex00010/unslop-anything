@@ -2234,11 +2234,70 @@ function listRulesJson() {
   })), null, 2);
 }
 
-const USAGE = `Usage: unslop-anything detect [paths...] [--json] [--platform mobile|web|universal] [--fail-on critical|noticeable|minor] [--ignore rule,rule] [--include-tests] [--list-rules]
+// SARIF 2.1.0 for GitHub code scanning (github/codeql-action/upload-sarif): one rule per detector
+// rule and one result per finding. Plain JSON, so it needs no SDK. A relative path stays a relative
+// URI (GitHub resolves it against the repository root), each segment percent-encoded so a space or
+// a "#" in a folder name stays part of the path; an absolute path becomes a file: URL.
+const SARIF_LEVEL = { critical: "error", noticeable: "warning", minor: "note" };
+
+function sarifUri(file) {
+  if (path.isAbsolute(file)) return require("url").pathToFileURL(file).href;
+  return file.split(path.sep).map(encodeURIComponent).join("/");
+}
+
+function toSarif(result) {
+  const index = new Map(rules.map((r, i) => [r.id, i]));
+  const notifications = result.unreadable.map((file) => ({
+    level: "error",
+    message: { text: "Could not read this file. The scan is incomplete." },
+    locations: [{ physicalLocation: { artifactLocation: { uri: sarifUri(file) } } }],
+  }));
+  if (result.filesScanned === 0 && !result.unreadable.length) {
+    notifications.push({ level: "error", message: { text: result.message } });
+  }
+  const invocation = { executionSuccessful: !notifications.length };
+  if (notifications.length) invocation.toolExecutionNotifications = notifications;
+  return JSON.stringify({
+    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+    version: "2.1.0",
+    runs: [{
+      tool: {
+        driver: {
+          name: "unslop-anything",
+          informationUri: "https://github.com/erkamyaman/unslop-anything",
+          rules: rules.map((r) => ({
+            id: r.id,
+            shortDescription: { text: r.message },
+            fullDescription: { text: `${r.message} ${r.fix}` },
+            help: { text: r.fix },
+            defaultConfiguration: { level: SARIF_LEVEL[r.severity] },
+            properties: { family: r.family, severity: r.severity },
+          })),
+        },
+      },
+      invocations: [invocation],
+      results: result.findings.map((f) => ({
+        ruleId: f.rule,
+        ruleIndex: index.get(f.rule),
+        level: SARIF_LEVEL[f.severity],
+        message: { text: f.message },
+        locations: [{
+          physicalLocation: {
+            artifactLocation: { uri: sarifUri(f.file) },
+            region: { startLine: f.line, snippet: { text: f.snippet } },
+          },
+        }],
+      })),
+    }],
+  }, null, 2);
+}
+
+const USAGE = `Usage: unslop-anything detect [paths...] [--json | --sarif [file.sarif]] [--platform mobile|web|universal] [--fail-on critical|noticeable|minor] [--ignore rule,rule] [--include-tests] [--list-rules]
 
 Scans mobile and web source for generated-looking UI, website-in-a-phone patterns,
 and accessibility and motion defaults. The platform comes from the nearest
 package.json; --platform overrides it.
+--sarif prints SARIF 2.1.0 for GitHub code scanning, or writes it to the .sarif or .json file named after it.
 Exit code: 0 clean, 2 findings at or above --fail-on (default minor), 1 error.
 Silence one line with a comment: unslop-anything-ignore <rule-id>
 Project config: .unslop-anything/config.json  { "ignoreRules": [], "ignorePaths": [] }`;
@@ -2254,6 +2313,12 @@ function main(argv) {
     return 0;
   }
   const json = args.includes("--json");
+  const sarif = args.includes("--sarif");
+  let sarifFile = null;
+  if (json && sarif) {
+    console.error("Choose one of --json and --sarif.");
+    return 1;
+  }
   const includeTests = args.includes("--include-tests");
   let platform = null;
   let failOn = "minor";
@@ -2291,6 +2356,10 @@ function main(argv) {
       }
       i++;
       ignoreRules.push(...value.split(","));
+    } else if (a === "--sarif") {
+      // The value is a file only when it looks like one, so `--sarif src/` still scans src/.
+      const value = args[i + 1];
+      if (value && !value.startsWith("--") && /\.(sarif|json)$/i.test(value)) sarifFile = args[++i];
     } else if (!a.startsWith("--")) targets.push(a);
     else if (!["--json", "--include-tests"].includes(a)) {
       console.error(`Unknown option ${a}\n\n${USAGE}`);
@@ -2309,11 +2378,21 @@ function main(argv) {
     console.error(err.message);
     return 1;
   }
-  if (result.filesScanned === 0 && !json && !result.unreadable.length) {
+  if (result.filesScanned === 0 && !json && !sarif && !result.unreadable.length) {
     console.error(result.message);
     return 1;
   }
-  console.log(json ? JSON.stringify(result, null, 2) : formatText(result));
+  if (sarif) {
+    const text = toSarif(result);
+    if (sarifFile) {
+      try {
+        fs.writeFileSync(sarifFile, text + "\n");
+      } catch (err) {
+        console.error(`Could not write ${sarifFile}: ${err.message}`);
+        return 1;
+      }
+    } else console.log(text);
+  } else console.log(json ? JSON.stringify(result, null, 2) : formatText(result));
   if (result.unreadable.length) {
     console.error(`Could not read ${result.unreadable.length} file(s): ${result.unreadable.join(", ")}. The scan is incomplete.`);
     return 1;
