@@ -9597,7 +9597,9 @@ function clipSnippet(text) {
 function scanSource(text, file, options = {}) {
   const stack = options.stack || stackForFile(file);
   if (!stack) return [];
-  let code = blankComments(blankTemplateComments(text, file), stack);
+  // Issue #1538: theme.scss.liquid and theme.js.liquid hold CSS and JS, not markup, so their comments are blanked as such.
+  const asset = stack === "web" && /\.(css|scss|js)\.liquid$/i.exec(file);
+  let code = blankComments(blankTemplateComments(text, file), asset ? (asset[1].toLowerCase() === "js" ? "js" : "css") : stack);
   // Android's tools: attributes exist only in the layout preview; the build strips them and the
   // user never sees the value. Keep the offsets, blank the value (issue #1041).
   if (stack === "xml") code = code.replace(/(\s)tools:[\w-]+\s*=\s*(?:"[^"]*"|'[^']*')/g, (m) => m.replace(/[^\n]/g, " "));

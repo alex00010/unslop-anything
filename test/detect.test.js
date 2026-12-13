@@ -4367,12 +4367,21 @@ test("nested-cards reads // and /* in markup text as text, not a comment (issue 
   assert.deepStrictEqual(lines(siblings("code // comment")), []);
   assert.deepStrictEqual(lines(siblings("code // ")), []);
   assert.deepStrictEqual(lines(siblings("a /* b")), []);
+  assert.deepStrictEqual(lines('<pre>a /* b</pre>\n<div class="card"><div class="card">x</div></div>\n'), [2]);
   assert.deepStrictEqual(lines(siblings("code // comment"), "Docs.vue"), []);
   // A card really nested after the same line is still reported.
   assert.deepStrictEqual(lines('<div class="card"><pre>code // comment</pre>\n  <div class="card">inner</div>\n</div>\n'), [1]);
   // In a script block, an expression or a Svelte block, // still starts a JS comment.
   assert.deepStrictEqual(lines('<script>\n// <div class="card"><div class="card">x</div></div>\n</script>\n'), []);
   assert.deepStrictEqual(lines('{#if open}\n  {x // <div class="card"><div class="card">x</div></div>\n  }\n{/if}\n', "Card.svelte"), []);
+});
+
+test("comments in Liquid CSS and JS assets stay comments (issue #1538)", () => {
+  const rules = (src, file) => scanSource(src, file).map((f) => f.rule);
+  const gradient = "linear-gradient(90deg, #7c3aed, #db2777)";
+  assert.deepStrictEqual(rules(`/* .btn { background: ${gradient}; } */\n`, "theme.scss.liquid"), []);
+  assert.deepStrictEqual(rules(`// el.style.background = "${gradient}";\n`, "theme.js.liquid"), []);
+  assert.ok(rules(`.btn { background: ${gradient}; }\n`, "theme.css.liquid").includes("slop-gradient"));
 });
 
 test("nested-cards flags PascalCase kit cards like IonCard, VCard, QCard and ElCard (issue #245)", () => {
