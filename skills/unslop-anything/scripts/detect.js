@@ -319,7 +319,7 @@ function blankComments(text, stack, file = "") {
   let codeEnd = 0;
   // Issue #1538: the code blocks of the template engine the file is written for.
   const name = path.basename(file).toLowerCase();
-  const codeOpen = name.endsWith(".blade.php") ? /^(?:<\?|@php\b(?!\s*\())/ : /\.(?:ejs|erb)$/.test(name) ? /^<%/ : null;
+  const codeOpen = name.endsWith(".blade.php") ? /<\?|@php\b(?![ \t]*\()/y : /\.(?:ejs|erb)$/.test(name) ? /<%/y : null;
   while (i < text.length) {
     const c = text[i];
     const next = text[i + 1];
@@ -344,7 +344,8 @@ function blankComments(text, stack, file = "") {
     }
     // Issue #1538: an EJS/ERB scriptlet, a Blade @php block or <?php ... ?> holds code, not markup text.
     if (codeOpen && i >= codeEnd && !inRaw && !inTag && !/\w/.test(text[i - 1] || "")) {
-      const code = codeOpen.exec(text.slice(i, i + 5));
+      codeOpen.lastIndex = i;
+      const code = codeOpen.exec(text);
       if (code) {
         const close = code[0] === "<%" ? "%>" : code[0] === "<?" ? "?>" : "@endphp";
         const end = text.indexOf(close, i + code[0].length);
