@@ -314,9 +314,12 @@ function blankComments(text, stack) {
   let braces = 0;
   let i = 0;
   let quote = null;
+  let proseQuote = false;
   while (i < text.length) {
     const c = text[i];
     const next = text[i + 1];
+    // Issue #1538: a quote opened in markup text cannot hide the next tag, such as a <script>.
+    if (quote && proseQuote && c === "<" && /[A-Za-z]/.test(next || "")) quote = null;
     if (quote) {
       if (c === "\\") { i += 2; continue; }
       if (c === quote || (c === "\n" && quote !== "`")) quote = null;
@@ -398,6 +401,7 @@ function blankComments(text, stack) {
       // An apostrophe between letters is prose (JSX text such as Don't), not a string.
       if (proseApostrophe(text, i)) { i++; continue; }
       quote = c;
+      proseQuote = web && i >= frontmatterEnd && !inRaw && !inTag && braces === 0;
     }
     i++;
   }
@@ -411,6 +415,14 @@ const TEMPLATE_COMMENTS = [
   [[".hbs", ".handlebars"], [["{{!--", "--}}"], ["{{!", "}}"]]],
   [[".ejs", ".html.erb"], [["<%#", "%>"]]],
 ];
+
+// Issue #1538: a template asset such as theme.scss.liquid, app.mjs.twig or style.css.njk holds CSS or JS,
+// not markup, so its comments are blanked as such.
+function commentStack(file, stack) {
+  const asset = stack === "web" && /^(.+)\.(?:liquid|njk|twig|hbs|handlebars|ejs)$/i.exec(path.basename(file));
+  const inner = asset && (/\.sass$/i.test(asset[1]) ? "css" : stackForFile(asset[1]));
+  return inner === "js" || inner === "css" ? inner : stack;
+}
 
 function blankTemplateComments(text, file) {
   const name = path.basename(file).toLowerCase();
@@ -9597,10 +9609,7 @@ function clipSnippet(text) {
 function scanSource(text, file, options = {}) {
   const stack = options.stack || stackForFile(file);
   if (!stack) return [];
-  // Issue #1538: a template asset such as theme.scss.liquid, app.js.twig or style.css.njk holds CSS or JS,
-  // not markup, so its comments are blanked as such.
-  const asset = stack === "web" && /\.(css|scss|sass|less|js)\.(?:liquid|njk|twig|hbs|handlebars|ejs)$/i.exec(file);
-  let code = blankComments(blankTemplateComments(text, file), asset ? (asset[1].toLowerCase() === "js" ? "js" : "css") : stack);
+  let code = blankComments(blankTemplateComments(text, file), commentStack(file, stack));
   // Android's tools: attributes exist only in the layout preview; the build strips them and the
   // user never sees the value. Keep the offsets, blank the value (issue #1041).
   if (stack === "xml") code = code.replace(/(\s)tools:[\w-]+\s*=\s*(?:"[^"]*"|'[^']*')/g, (m) => m.replace(/[^\n]/g, " "));
@@ -10015,6 +10024,6 @@ function main(argv) {
   return failing ? 2 : 0;
 }
 
-module.exports = { rules, scan, scanSource, blankComments, blankTemplateComments, isSlopHue, main, walk, loadConfig, ignoredPath, stackForFile, STACK_BY_EXT, SKIP_DIRS, SKIP_FILE, TEST_FILE, TEST_FILE_NATIVE, TEST_DIR };
+module.exports = { rules, scan, scanSource, blankComments, blankTemplateComments, commentStack, isSlopHue, main, walk, loadConfig, ignoredPath, stackForFile, STACK_BY_EXT, SKIP_DIRS, SKIP_FILE, TEST_FILE, TEST_FILE_NATIVE, TEST_DIR };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

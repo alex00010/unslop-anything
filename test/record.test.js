@@ -164,6 +164,9 @@ test("record reads the fields form libraries name: Controller, FormField, Field 
 
 test("record skips comments and interpolated values", () => {
   assert.deepStrictEqual(values('// <a href="/old">x</a>\n<a href={`/u/${id}`}>u</a>\n', "a.tsx"), []);
+  // A Liquid JS or CSS asset keeps its comments too (issue #1538)
+  assert.deepStrictEqual(values('// navigation.push("/legacy");\nnavigation.push("/new");\n', "app.js.liquid"), ["link /new"]);
+  assert.deepStrictEqual(values('/* <a href="/legacy">x</a> */\n', "theme.css.liquid"), []);
 });
 
 test("record --check passes when the wiring is kept, even moved to another file, and fails when it is gone", () => {

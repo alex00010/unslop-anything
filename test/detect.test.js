@@ -4374,6 +4374,8 @@ test("nested-cards reads // and /* in markup text as text, not a comment (issue 
   // In a script block, an expression or a Svelte block, // still starts a JS comment.
   assert.deepStrictEqual(lines('<script>\n// <div class="card"><div class="card">x</div></div>\n</script>\n'), []);
   assert.deepStrictEqual(lines('{#if open}\n  {x // <div class="card"><div class="card">x</div></div>\n  }\n{/if}\n', "Card.svelte"), []);
+  // A quote in the text before // does not hide the <script> that follows it.
+  assert.deepStrictEqual(lines('<p>// "</p><script>\n// <div class="card"><div class="card">x</div></div>\n</script>\n'), []);
 });
 
 test("comments in Liquid CSS and JS assets stay comments (issue #1538)", () => {
@@ -4385,6 +4387,8 @@ test("comments in Liquid CSS and JS assets stay comments (issue #1538)", () => {
   assert.deepStrictEqual(rules(`// .btn\n//   background: ${gradient}\n`, "theme.sass.liquid"), []);
   assert.deepStrictEqual(rules(`/* .btn { background: ${gradient}; } */\n`, "style.css.njk"), []);
   assert.deepStrictEqual(rules(`// el.style.background = "${gradient}";\n`, "app.js.twig"), []);
+  for (const file of ["app.mjs.liquid", "app.cjs.liquid", "app.ts.liquid", "app.jsx.njk"]) assert.deepStrictEqual(rules(`// el.style.background = "${gradient}";\n`, file), [], file);
+  assert.deepStrictEqual(rules(`/* .btn { background: ${gradient}; } */\n`, "theme.pcss.liquid"), []);
 });
 
 test("nested-cards flags PascalCase kit cards like IonCard, VCard, QCard and ElCard (issue #245)", () => {
