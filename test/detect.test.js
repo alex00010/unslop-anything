@@ -4382,6 +4382,9 @@ test("comments in Liquid CSS and JS assets stay comments (issue #1538)", () => {
   assert.deepStrictEqual(rules(`/* .btn { background: ${gradient}; } */\n`, "theme.scss.liquid"), []);
   assert.deepStrictEqual(rules(`// el.style.background = "${gradient}";\n`, "theme.js.liquid"), []);
   assert.ok(rules(`.btn { background: ${gradient}; }\n`, "theme.css.liquid").includes("slop-gradient"));
+  assert.deepStrictEqual(rules(`// .btn\n//   background: ${gradient}\n`, "theme.sass.liquid"), []);
+  assert.deepStrictEqual(rules(`/* .btn { background: ${gradient}; } */\n`, "style.css.njk"), []);
+  assert.deepStrictEqual(rules(`// el.style.background = "${gradient}";\n`, "app.js.twig"), []);
 });
 
 test("nested-cards flags PascalCase kit cards like IonCard, VCard, QCard and ElCard (issue #245)", () => {
