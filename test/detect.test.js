@@ -4376,6 +4376,11 @@ test("nested-cards reads // and /* in markup text as text, not a comment (issue 
   assert.deepStrictEqual(lines('{#if open}\n  {x // <div class="card"><div class="card">x</div></div>\n  }\n{/if}\n', "Card.svelte"), []);
   // A quote in the text before // does not hide the <script> that follows it.
   assert.deepStrictEqual(lines('<p>// "</p><script>\n// <div class="card"><div class="card">x</div></div>\n</script>\n'), []);
+  // An EJS/ERB scriptlet, a Blade @php block and <?php ... ?> hold code, so // and /* there are comments.
+  const alts = (src, file) => scanSource(src, file).filter((f) => f.rule === "img-no-alt").map((f) => f.line);
+  for (const [src, file] of [["<%\n// <img src=x>\n%>\n", "page.ejs"], ["<%_ /* <img src=x> */ _%>\n", "page.ejs"], ["<%\n// <img src=x>\n%>\n", "page.html.erb"], ["@php\n// <img src=x>\n@endphp\n", "page.blade.php"], ["<?php\n// <img src=x>\n?>\n", "page.blade.php"]]) assert.deepStrictEqual(alts(src, file), [], file);
+  assert.deepStrictEqual(alts("<% if (a) { %>\n<p>a // b</p>\n<% } %>\n<img src=x>\n", "page.ejs"), [4]);
+  assert.deepStrictEqual(alts("@php\n$a = 1;\n@endphp\n<p>a // b</p><img src=x>\n", "page.blade.php"), [4]);
 });
 
 test("comments in Liquid CSS and JS assets stay comments (issue #1538)", () => {

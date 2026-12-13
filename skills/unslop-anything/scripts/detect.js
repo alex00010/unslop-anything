@@ -315,6 +315,7 @@ function blankComments(text, stack) {
   let i = 0;
   let quote = null;
   let proseQuote = false;
+  let codeEnd = 0;
   while (i < text.length) {
     const c = text[i];
     const next = text[i + 1];
@@ -335,8 +336,17 @@ function blankComments(text, stack) {
         continue;
       }
     }
+    // Issue #1538: an EJS/ERB scriptlet, a Blade @php block or <?php ... ?> holds code, not markup text.
+    if (web && i >= codeEnd && !inRaw && !inTag && !/\w/.test(text[i - 1] || "")) {
+      const code = /^(?:<%|<\?|@php\b(?!\s*\())/.exec(text.slice(i, i + 5));
+      if (code) {
+        const close = code[0] === "<%" ? "%>" : code[0] === "<?" ? "?>" : "@endphp";
+        const end = text.indexOf(close, i + code[0].length);
+        codeEnd = end === -1 ? text.length : end + close.length;
+      }
+    }
     // Issue #1538: in markup text (not a tag, script, style or {expression}) // and /* are plain text.
-    if (c === "/" && (next === "/" || next === "*") && web && i >= frontmatterEnd && !inRaw && !inTag && braces === 0) {
+    if (c === "/" && (next === "/" || next === "*") && web && i >= frontmatterEnd && i >= codeEnd && !inRaw && !inTag && braces === 0) {
       i += 2;
       continue;
     }
@@ -375,7 +385,7 @@ function blankComments(text, stack) {
       i = skipTripleQuoted(text, i, stack === "kotlin" || (stack === "dart" && dartRawQuote(text, i)));
       continue;
     }
-    if (web && i >= frontmatterEnd) {
+    if (web && i >= frontmatterEnd && i >= codeEnd) {
       if (inRaw) {
         if (c === "<" && /^<\/(?:script|style)\b/i.test(text.slice(i, i + 9))) inRaw = false;
       } else if (c === "{") braces++;
@@ -401,7 +411,7 @@ function blankComments(text, stack) {
       // An apostrophe between letters is prose (JSX text such as Don't), not a string.
       if (proseApostrophe(text, i)) { i++; continue; }
       quote = c;
-      proseQuote = web && i >= frontmatterEnd && !inRaw && !inTag && braces === 0;
+      proseQuote = web && i >= frontmatterEnd && i >= codeEnd && !inRaw && !inTag && braces === 0;
     }
     i++;
   }
