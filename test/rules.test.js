@@ -427,6 +427,8 @@ const hostile = [
   ["token-sprawl", "css", repeat("a { font-weight: 750 ! ", 300000)],
   ["unverified-claim", "js", "<p>" + repeat("1.1 times ", 300000)],
   ["accent-word", "js", repeat("<span className={`font-semibold ${", 300000)],
+  ["tracked-caps-label", "css", "@apply " + repeat("tracking-wide ", 300000), "app.css"],
+  ["token-sprawl", "css", "@apply " + repeat("rounded-[", 300000)],
 ];
 for (const [ruleId, stack, source, file] of hostile) {
   test(`${ruleId} (${stack}) stays fast on hostile input of ${source.length} characters`, () => {
@@ -881,6 +883,13 @@ test("static-badge flags a New, Beta or Hot badge that renders whatever the stat
     ['<a href="/reports">Reports <Badge>{"New"}</Badge></a>', "Nav.tsx"],
     ["<Badge>{'Beta'}</Badge>", "Nav.tsx"],
     ["<Badge>{`Hot`}</Badge>", "Nav.tsx"],
+    // the badge class may sit inside a cn() call (issue #1434)
+    ['<span className={cn("badge")}>New</span>', "Nav.tsx"],
+    ['<span className={cn("badge", "badge-success")}>Beta</span>', "Nav.tsx"],
+    ['<div className={clsx("rounded-full", "pill")}>Hot</div>', "Nav.tsx"],
+    // a literal holding the other kind of quote, and a template spanning lines (review)
+    ["<span className={cn(\"badge before:content-['x']\")}>New</span>", "Nav.tsx"],
+    ["<span className={cn(`\n  badge\n`)}>New</span>", "Nav.tsx"],
     ['<Badge text="New" />', "Nav.tsx"],
     ['<v-badge content="Beta"><BellIcon /></v-badge>', "Nav.vue"],
     ['<el-badge value="Hot" />', "Nav.vue"],
@@ -906,6 +915,9 @@ test("static-badge flags a New, Beta or Hot badge that renders whatever the stat
     ['{item.isNew && <Chip label="New" size="small" />}', "Nav.tsx"],
     ['<Chip label="Paid" size="small" />', "Nav.tsx"],
     ['<input label="New" />', "Nav.tsx"],
+    ['<span className={cn("flex")}>New</span>', "Nav.tsx"],
+    ['<span className={cn("badge")}>Paid</span>', "Nav.tsx"],
+    ['<span className={cn("flex")} title="badge">New</span>', "Nav.tsx"],
   ]) assert.ok(!flags("static-badge", src, file), src);
 });
 
@@ -1079,6 +1091,8 @@ test("heavy-weight flags a 900 weight passed as a component prop or arbitrary cl
     ["<Typography fontWeight={950}>Orders</Typography>", "Orders.tsx"],
     ["<Title fw={950}>Orders</Title>", "Orders.tsx"],
     ["const style = { fontWeight: 950 };", "Orders.tsx"],
+    ['const style = { "fontWeight": 900 };', "Orders.tsx"],
+    ['<Title fw="black">Orders</Title>', "Orders.tsx"],
     [".title { @apply font-[900]; }", "Orders.css"],
     [".title { @apply font-[950]; }", "Orders.css"],
   ]) assert.ok(flags("heavy-weight", src, file), src);
@@ -1275,6 +1289,7 @@ test("default-accent flags Tailwind's indigo or violet as the accent, once per f
     ['<html><head><meta name="theme-color" content="#4f46e5"></head></html>\n', "index.html"],
     ['<meta content="#9333ea" name="theme-color" />\n', "index.html"],
     ['<button className="rounded-md bg-indigo-600 px-4 py-2 text-white">Save</button>\n', "Form.tsx"],
+    ['<button onClick={() => save()} className="rounded-md bg-indigo-600 px-4 py-2 text-white">Save</button>\n', "Form.tsx"],
     ['<a href="/signup" class="rounded-lg bg-violet-600 px-5 py-3 text-white">Start</a>\n', "index.html"],
     ['<span className="btn bg-[#4f46e5] text-white">Go</span>\n', "Hero.tsx"],
     ['export const viewport = { themeColor: "#4f46e5" };\n', "layout.tsx"],
@@ -1318,6 +1333,25 @@ test("token-sprawl flags many radii or weights in one stylesheet, once per file"
   assert.deepStrictEqual(linesFor("token-sprawl", `<template><p /></template>\n<style>\n${radii}${weights}</style>\n`, "Page.vue"), [11]);
   const corners = ".a { border-radius: 4px 6px; }\n.b { border-radius: 7px / 9px; }\n.c { border-top-left-radius: .625rem; border-bottom-right-radius: 11px; }\n.d { border-radius: 13px 15px 18px; }\n";
   assert.deepStrictEqual(linesFor("token-sprawl", corners, "site.css"), [4]);
+});
+
+test("token-sprawl reads the arbitrary radii and weights in @apply", () => {
+  // A Tailwind sheet writes the same one-off values through @apply, the way heavy-weight
+  // already reads @apply font-[900].
+  const radii = [4, 6, 7, 9, 10, 11, 13, 15, 18].map((r, i) => `.r${i} { @apply rounded-[${r}px]; }`).join("\n") + "\n";
+  assert.deepStrictEqual(linesFor("token-sprawl", radii, "site.css"), [9]);
+  const weights = [400, 500, 550, 600, 650, 700, 750].map((w, i) => `.w${i} { @apply font-[${w}]; }`).join("\n") + "\n";
+  assert.deepStrictEqual(linesFor("token-sprawl", weights, "site.css"), [7]);
+  // The counts are shared with plain declarations, since it is one stylesheet either way.
+  const mixed = [4, 6, 7, 9, 10].map((r, i) => `.r${i} { border-radius: ${r}px; }`).join("\n") + "\n"
+    + [11, 13, 15, 18].map((r, i) => `.s${i} { @apply rounded-t-[${r}px]; }`).join("\n") + "\n";
+  assert.deepStrictEqual(linesFor("token-sprawl", mixed, "site.css"), [9]);
+  // Tailwind writes a space inside an arbitrary value as an underscore, so rounded-[4px_6px] is
+  // border-radius: 4px 6px and both radii count (review).
+  const declared = [7, 9, 10, 11, 13, 15, 18].map((r, i) => `.r${i} { border-radius: ${r}px; }`).join("\n") + "\n";
+  assert.deepStrictEqual(linesFor("token-sprawl", declared, "site.css"), []);
+  assert.deepStrictEqual(linesFor("token-sprawl", declared + ".card { @apply rounded-[4px_6px]; }\n", "site.css"), [8]);
+  assert.deepStrictEqual(linesFor("token-sprawl", declared + ".card { @apply rounded-[4px/6px]; }\n", "site.css"), [8]);
 });
 
 test("token-sprawl stays quiet on a real scale, pills, font files and repeats", () => {
