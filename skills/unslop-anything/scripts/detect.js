@@ -298,7 +298,7 @@ const SLOP_COLOR_NAME = /(?:\.|Colors\.|Color\.|\b)(?:system)?(purple|deepPurple
 
 // Replace comments with spaces, keeping offsets and newlines, so rules never
 // match commented-out code. Strings are kept.
-function blankComments(text, stack) {
+function blankComments(text, stack, file = "") {
   const out = text.split("");
   const blank = (from, to) => {
     for (let i = from; i < to; i++) if (out[i] !== "\n") out[i] = " ";
@@ -315,12 +315,18 @@ function blankComments(text, stack) {
   let i = 0;
   let quote = null;
   let proseQuote = false;
+  let droppedQuote = null;
   let codeEnd = 0;
+  // Issue #1538: the code blocks of the template engine the file is written for.
+  const name = path.basename(file).toLowerCase();
+  const codeOpen = name.endsWith(".blade.php") ? /^(?:<\?|@php\b(?!\s*\())/ : /\.(?:ejs|erb)$/.test(name) ? /^<%/ : null;
   while (i < text.length) {
     const c = text[i];
     const next = text[i + 1];
-    // Issue #1538: a quote opened in markup text cannot hide the next tag, such as a <script>.
-    if (quote && proseQuote && c === "<" && /[A-Za-z]/.test(next || "")) quote = null;
+    // Issue #1538: a quote opened in markup text cannot hide the next tag, such as a <script>;
+    // its closing quote later on the line then closes it rather than opening a new string.
+    if (quote && proseQuote && c === "<" && /[A-Za-z]/.test(next || "")) { droppedQuote = quote; quote = null; }
+    if (c === "\n") droppedQuote = null;
     if (quote) {
       if (c === "\\") { i += 2; continue; }
       if (c === quote || (c === "\n" && quote !== "`")) quote = null;
@@ -337,8 +343,8 @@ function blankComments(text, stack) {
       }
     }
     // Issue #1538: an EJS/ERB scriptlet, a Blade @php block or <?php ... ?> holds code, not markup text.
-    if (web && i >= codeEnd && !inRaw && !inTag && !/\w/.test(text[i - 1] || "")) {
-      const code = /^(?:<%|<\?|@php\b(?!\s*\())/.exec(text.slice(i, i + 5));
+    if (codeOpen && i >= codeEnd && !inRaw && !inTag && !/\w/.test(text[i - 1] || "")) {
+      const code = codeOpen.exec(text.slice(i, i + 5));
       if (code) {
         const close = code[0] === "<%" ? "%>" : code[0] === "<?" ? "?>" : "@endphp";
         const end = text.indexOf(close, i + code[0].length);
@@ -400,6 +406,7 @@ function blankComments(text, stack) {
         }
       }
       if (c === "`" && !inRaw && !inTag && braces === 0) { i++; continue; }
+      if (c === droppedQuote && !inRaw && !inTag && braces === 0) { droppedQuote = null; i++; continue; }
     }
     if (stack === "dart" && dartRawQuote(text, i)) {
       let k = i + 1;
@@ -9619,7 +9626,7 @@ function clipSnippet(text) {
 function scanSource(text, file, options = {}) {
   const stack = options.stack || stackForFile(file);
   if (!stack) return [];
-  let code = blankComments(blankTemplateComments(text, file), commentStack(file, stack));
+  let code = blankComments(blankTemplateComments(text, file), commentStack(file, stack), file);
   // Android's tools: attributes exist only in the layout preview; the build strips them and the
   // user never sees the value. Keep the offsets, blank the value (issue #1041).
   if (stack === "xml") code = code.replace(/(\s)tools:[\w-]+\s*=\s*(?:"[^"]*"|'[^']*')/g, (m) => m.replace(/[^\n]/g, " "));

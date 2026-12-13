@@ -138,7 +138,7 @@ function routeTagProps(code, from) {
 function extract(text, file) {
   const stack = stackForFile(file);
   if (!stack) return [];
-  const code = blankComments(blankTemplateComments(text, file), commentStack(file, stack));
+  const code = blankComments(blankTemplateComments(text, file), commentStack(file, stack), file);
   const items = [];
   const starts = [0];
   for (let i = 0; i < code.length; i++) if (code[i] === "\n") starts.push(i + 1);

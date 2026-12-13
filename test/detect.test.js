@@ -4381,6 +4381,8 @@ test("nested-cards reads // and /* in markup text as text, not a comment (issue 
   for (const [src, file] of [["<%\n// <img src=x>\n%>\n", "page.ejs"], ["<%_ /* <img src=x> */ _%>\n", "page.ejs"], ["<%\n// <img src=x>\n%>\n", "page.html.erb"], ["@php\n// <img src=x>\n@endphp\n", "page.blade.php"], ["<?php\n// <img src=x>\n?>\n", "page.blade.php"]]) assert.deepStrictEqual(alts(src, file), [], file);
   assert.deepStrictEqual(alts("<% if (a) { %>\n<p>a // b</p>\n<% } %>\n<img src=x>\n", "page.ejs"), [4]);
   assert.deepStrictEqual(alts("@php\n$a = 1;\n@endphp\n<p>a // b</p><img src=x>\n", "page.blade.php"), [4]);
+  // Outside a Blade file, @php is page text and opens no code block.
+  assert.deepStrictEqual(alts("<p>@php developers press the ` key</p>\n<!-- <img src=hidden> -->\n<img src=live>\n", "index.html"), [3]);
 });
 
 test("comments in Liquid CSS and JS assets stay comments (issue #1538)", () => {
