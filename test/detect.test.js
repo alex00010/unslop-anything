@@ -4361,6 +4361,20 @@ test("nested-cards flags Bootstrap .card and Tailwind card classes nested in eac
   assert.deepStrictEqual(lines('export const A = () => (\n  <div className="rounded-lg ring-1 bg-card">\n    <section className="rounded-md border shadow">x</section>\n  </div>\n);\n', "A.tsx"), [2]);
 });
 
+test("nested-cards reads // and /* in markup text as text, not a comment (issue #1538)", () => {
+  const lines = (src, file = "index.html") => scanSource(src, file).filter((f) => f.rule === "nested-cards").map((f) => f.line);
+  const siblings = (pre) => `<div class="card">\n<h3>Prompt</h3>\n<div class="codeblock"><pre>${pre}</pre></div>\n</div>\n\n<div class="card">\n<h3>Mitigation</h3>\n<p>Text.</p>\n</div>\n`;
+  assert.deepStrictEqual(lines(siblings("code // comment")), []);
+  assert.deepStrictEqual(lines(siblings("code // ")), []);
+  assert.deepStrictEqual(lines(siblings("a /* b")), []);
+  assert.deepStrictEqual(lines(siblings("code // comment"), "Docs.vue"), []);
+  // A card really nested after the same line is still reported.
+  assert.deepStrictEqual(lines('<div class="card"><pre>code // comment</pre>\n  <div class="card">inner</div>\n</div>\n'), [1]);
+  // In a script block, an expression or a Svelte block, // still starts a JS comment.
+  assert.deepStrictEqual(lines('<script>\n// <div class="card"><div class="card">x</div></div>\n</script>\n'), []);
+  assert.deepStrictEqual(lines('{#if open}\n  {x // <div class="card"><div class="card">x</div></div>\n  }\n{/if}\n', "Card.svelte"), []);
+});
+
 test("nested-cards flags PascalCase kit cards like IonCard, VCard, QCard and ElCard (issue #245)", () => {
   const lines = (src, file = "Plans.tsx") => scanSource(src, file).filter((f) => f.rule === "nested-cards").map((f) => f.line);
   const repro = [

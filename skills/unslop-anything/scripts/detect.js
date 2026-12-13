@@ -332,6 +332,11 @@ function blankComments(text, stack) {
         continue;
       }
     }
+    // Issue #1538: in markup text (not a tag, script, style or {expression}) // and /* are plain text.
+    if (c === "/" && (next === "/" || next === "*") && web && i >= frontmatterEnd && !inRaw && !inTag && braces === 0) {
+      i += 2;
+      continue;
+    }
     if (c === "/" && next === "/") {
       // Skip URLs such as https:// outside quotes. CSS also permits
       // protocol-relative URLs in url(...); skip the whole unquoted URL so
